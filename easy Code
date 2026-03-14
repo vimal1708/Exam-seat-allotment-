@@ -1,0 +1,289 @@
+import React, { useState, useEffect } from 'react';
+import { jsPDF } from 'jspdf';
+import 'jspdf-autotable';
+import { 
+  Users, Home, Layout, PlusCircle, Settings, 
+  Download, Search, ShieldCheck, TrendingUp, Moon, Sun, Printer
+} from 'lucide-react';
+
+// --- INITIAL DATA GENERATOR (200 Students) ---
+const generateDemoData = () => {
+  const depts = ["CS", "IT", "ECE", "MECH"];
+  const subs = {
+    "CS": ["OS", "DBMS", "AI"],
+    "IT": ["Web Tech", "Cloud", "Cyber"],
+    "ECE": ["VLSI", "DSP", "Micro"],
+    "MECH": ["Thermo", "Robotics", "CAD"]
+  };
+  
+  return Array.from({ length: 200 }, (_, i) => {
+    const dept = depts[i % 4];
+    const subjectList = subs[dept];
+    return {
+      id: 2024001 + i,
+      name: `Student ${i + 1}`,
+      dept,
+      subject: subjectList[Math.floor(Math.random() * subjectList.length)],
+      marks: Math.floor(Math.random() * 60) + 40 // Marks between 40-100
+    };
+  });
+};
+
+const App = () => {
+  const [view, setView] = useState('dashboard');
+  const [students, setStudents] = useState(generateDemoData());
+  const [halls, setHalls] = useState([
+    { id: 'A', name: 'Main Hall A', benches: 25, seatsPerBench: 2 },
+    { id: 'B', name: 'Exam Hall B', benches: 25, seatsPerBench: 2 },
+    { id: 'C', name: 'Lecture Hall C', benches: 30, seatsPerBench: 2 },
+    { id: 'D', name: 'Hall D', benches: 20, seatsPerBench: 2 },
+  ]);
+  const [seatingPlan, setSeatingPlan] = useState(null);
+  const [darkMode, setDarkMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // --- INTELLIGENT SEATING ALGORITHM ---
+  const generateSeating = () => {
+    // 1. Sort by marks (Top scorers first)
+    const sorted = [...students].sort((a, b) => b.marks - a.marks);
+    
+    let result = {};
+    let studentIdx = 0;
+
+    halls.forEach(hall => {
+      const capacity = hall.benches * hall.seatsPerBench;
+      const hallStudents = sorted.slice(studentIdx, studentIdx + capacity);
+      studentIdx += capacity;
+
+      // Anti-cheating logic: Group by subject and interleave
+      const subGroups = {};
+      hallStudents.forEach(s => {
+        if (!subGroups[s.subject]) subGroups[s.subject] = [];
+        subGroups[s.subject].push(s);
+      });
+
+      const interleaved = [];
+      const keys = Object.keys(subGroups);
+      let maxLen = Math.max(...keys.map(k => subGroups[k].length));
+
+      for (let i = 0; i < maxLen; i++) {
+        keys.forEach(k => {
+          if (subGroups[k][i]) interleaved.push(subGroups[k][i]);
+        });
+      }
+
+      // Map to Benches
+      const benchLayout = [];
+      for (let i = 0; i < interleaved.length; i += 2) {
+        benchLayout.push({
+          benchNo: Math.floor(i/2) + 1,
+          seats: [interleaved[i], interleaved[i+1] || null]
+        });
+      }
+      result[hall.id] = benchLayout;
+    });
+
+    setSeatingPlan(result);
+    setView('seating-view');
+  };
+
+  const exportPDF = (hallId) => {
+    const doc = new jsPDF();
+    doc.text(`Exam Seating Plan - Hall ${hallId}`, 14, 15);
+    const tableData = seatingPlan[hallId].map(b => [
+      b.benchNo,
+      b.seats[0] ? `${b.seats[0].name} (${b.seats[0].subject})` : 'Empty',
+      b.seats[1] ? `${b.seats[1].name} (${b.seats[1].subject})` : 'Empty'
+    ]);
+    doc.autoTable({
+      head: [['Bench', 'Seat 1 (Left)', 'Seat 2 (Right)']],
+      body: tableData,
+      startY: 25
+    });
+    doc.save(`Hall_${hallId}_Seating.pdf`);
+  };
+
+  return (
+    <div className={`min-h-screen ${darkMode ? 'bg-slate-900 text-white' : 'bg-gray-50 text-slate-800'}`}>
+      {/* Sidebar Navigation */}
+      <nav className="fixed left-0 top-0 h-full w-64 bg-indigo-700 text-white p-6 hidden md:block">
+        <div className="flex items-center gap-2 mb-10">
+          <ShieldCheck size={32} />
+          <h1 className="font-bold text-xl leading-tight">Exam Seating<br/><span className="text-indigo-200 text-sm">IMS Portal</span></h1>
+        </div>
+        
+        <div className="space-y-4">
+          <NavItem icon={<Home size={20}/>} label="Dashboard" active={view === 'dashboard'} onClick={() => setView('dashboard')} />
+          <NavItem icon={<Users size={20}/>} label="Students" active={view === 'students'} onClick={() => setView('students')} />
+          <NavItem icon={<Layout size={20}/>} label="Exam Halls" active={view === 'halls'} onClick={() => setView('halls')} />
+          <NavItem icon={<TrendingUp size={20}/>} label="Seating Plan" active={view === 'seating-view'} onClick={() => setView('seating-view')} />
+        </div>
+
+        <button 
+          onClick={() => setDarkMode(!darkMode)}
+          className="absolute bottom-10 left-6 flex items-center gap-2 text-indigo-200 hover:text-white transition"
+        >
+          {darkMode ? <Sun size={20}/> : <Moon size={20}/>}
+          {darkMode ? 'Light Mode' : 'Dark Mode'}
+        </button>
+      </nav>
+
+      {/* Main Content */}
+      <main className="md:ml-64 p-8">
+        {/* Header */}
+        <header className="flex justify-between items-center mb-8">
+          <div>
+            <h2 className="text-2xl font-bold">{view.charAt(0).toUpperCase() + view.slice(1).replace('-', ' ')}</h2>
+            <p className="text-gray-500">Welcome back, Administrator</p>
+          </div>
+          <div className="flex gap-4">
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 text-gray-400" size={18} />
+              <input 
+                type="text" 
+                placeholder="Search Register No..." 
+                className="pl-10 pr-4 py-2 rounded-lg border focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-slate-800"
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+            <button 
+              onClick={generateSeating}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-medium shadow-lg transition flex items-center gap-2"
+            >
+              <Settings size={18} /> Generate Seating
+            </button>
+          </div>
+        </header>
+
+        {/* Dashboard View */}
+        {view === 'dashboard' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <StatCard title="Total Students" value={students.length} icon={<Users className="text-blue-500"/>} />
+            <StatCard title="Total Halls" value={halls.length} icon={<Layout className="text-purple-500"/>} />
+            <StatCard title="Scheduled Exams" value="12" icon={<TrendingUp className="text-green-500"/>} />
+            
+            <div className="col-span-full bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-gray-100 dark:border-slate-700">
+              <h3 className="font-bold mb-4">Quick Seating Overview</h3>
+              <div className="flex gap-4 overflow-x-auto pb-4">
+                {halls.map(h => (
+                  <div key={h.id} className="min-w-[150px] p-4 bg-gray-50 dark:bg-slate-700 rounded-lg text-center">
+                    <p className="text-sm text-gray-500">Hall {h.id}</p>
+                    <p className="text-xl font-bold">{h.benches * 2} Seats</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Seating Layout View */}
+        {view === 'seating-view' && (
+          <div className="space-y-12">
+            {!seatingPlan ? (
+              <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-xl border-2 border-dashed">
+                <p className="text-gray-400">No seating plan generated yet. Click "Generate Seating" above.</p>
+              </div>
+            ) : (
+              Object.keys(seatingPlan).map(hallId => (
+                <div key={hallId} className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-md border border-gray-100 dark:border-slate-700">
+                  <div className="flex justify-between items-center mb-6">
+                    <h3 className="text-xl font-bold flex items-center gap-2">
+                      <Layout className="text-indigo-500" /> Hall {hallId} Arrangement
+                    </h3>
+                    <div className="flex gap-2">
+                      <button onClick={() => window.print()} className="p-2 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg"><Printer size={20}/></button>
+                      <button onClick={() => exportPDF(hallId)} className="flex items-center gap-2 bg-emerald-50 text-emerald-600 px-4 py-2 rounded-lg font-medium hover:bg-emerald-100 transition">
+                        <Download size={18}/> Export PDF
+                      </button>
+                    </div>
+                  </div>
+                  
+                  {/* Bench Grid */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {seatingPlan[hallId].map(bench => (
+                      <div key={bench.benchNo} className="border dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900 shadow-sm">
+                        <div className="text-[10px] font-bold text-gray-400 mb-2">BENCH {bench.benchNo}</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Seat student={bench.seats[0]} />
+                          <Seat student={bench.seats[1]} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+        
+        {/* Student Management */}
+        {view === 'students' && (
+          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm overflow-hidden border">
+            <table className="w-full text-left">
+              <thead className="bg-gray-50 dark:bg-slate-700 text-gray-500 text-sm">
+                <tr>
+                  <th className="p-4">Reg No</th>
+                  <th className="p-4">Name</th>
+                  <th className="p-4">Dept</th>
+                  <th className="p-4">Subject</th>
+                  <th className="p-4">Marks</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y dark:divide-slate-700">
+                {students.slice(0, 15).map(s => (
+                  <tr key={s.id} className="hover:bg-gray-50 dark:hover:bg-slate-700 transition">
+                    <td className="p-4 font-mono">{s.id}</td>
+                    <td className="p-4 font-medium">{s.name}</td>
+                    <td className="p-4"><span className="bg-indigo-100 text-indigo-700 px-2 py-1 rounded text-xs">{s.dept}</span></td>
+                    <td className="p-4">{s.subject}</td>
+                    <td className="p-4 font-bold text-emerald-600">{s.marks}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="p-4 text-center text-gray-500 text-sm">Showing top 15 of {students.length} students</div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};
+
+// --- HELPER COMPONENTS ---
+
+const NavItem = ({ icon, label, active, onClick }) => (
+  <button 
+    onClick={onClick}
+    className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${
+      active ? 'bg-indigo-800 shadow-inner' : 'hover:bg-indigo-600/50'
+    }`}
+  >
+    {icon}
+    <span className="font-medium">{label}</span>
+  </button>
+);
+
+const StatCard = ({ title, value, icon }) => (
+  <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-gray-100 dark:border-slate-700 flex justify-between items-center">
+    <div>
+      <p className="text-gray-500 text-sm font-medium">{title}</p>
+      <h4 className="text-3xl font-bold mt-1">{value}</h4>
+    </div>
+    <div className="p-3 bg-gray-50 dark:bg-slate-700 rounded-lg">{icon}</div>
+  </div>
+);
+
+const Seat = ({ student }) => {
+  if (!student) return <div className="h-16 rounded bg-gray-200 dark:bg-slate-800 flex items-center justify-center text-gray-400 text-xs italic">Empty</div>;
+  return (
+    <div className="h-16 p-2 rounded bg-white dark:bg-slate-800 border-2 border-indigo-100 dark:border-indigo-900 flex flex-col justify-center">
+      <div className="text-[10px] font-bold text-indigo-600 truncate">{student.name}</div>
+      <div className="text-[10px] text-gray-500 truncate">{student.id}</div>
+      <div className="text-[9px] bg-indigo-50 dark:bg-indigo-950 mt-1 px-1 rounded truncate text-indigo-700 dark:text-indigo-300">
+        {student.subject}
+      </div>
+    </div>
+  );
+};
+
+export default App;
